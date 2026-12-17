@@ -250,16 +250,8 @@
 
             <div id="drop-zone" role="button" tabindex="0">
                 <strong>Arrasta <code>valve.zip</code> para aqui ou clica para selecionar</strong>
-                <span>O ficheiro deve conter as pastas <code>valve/</code> e <code>cstrike/</code> na raiz.</span>
+                <span>O ficheiro deve conter as pastas <code>valve/</code> e <code>cstrike/</code> na raiz. Ao atualizar a página (Cmd+R / F5), o ficheiro é removido.</span>
                 <input id="file-input" type="file" accept=".zip,application/zip" hidden>
-            </div>
-
-            <div class="cache-row" id="cache-row">
-                <label>
-                    <input type="checkbox" id="save-cache" checked>
-                    Guardar em cache local (IndexedDB) para arrancar instantaneamente
-                </label>
-                <button type="button" class="btn-link" id="clear-cache-btn" style="display:none;">Limpar cache</button>
             </div>
 
             <div id="progress-wrap">
@@ -336,61 +328,14 @@
         ];
 
         /* ------------------------------------------------------------------
-         * IndexedDB helper para guardar valve.zip localmente no browser
+         * Limpar eventual cache IndexedDB antiga ao carregar/atualizar
          * ------------------------------------------------------------------ */
-        const DB_NAME = 'nz16-assets-db';
-        const STORE_NAME = 'assets';
-        const ZIP_KEY = 'valve.zip';
-
-        function openDB() {
-            return new Promise((resolve, reject) => {
-                const req = indexedDB.open(DB_NAME, 1);
-                req.onupgradeneeded = () => req.result.createObjectStore(STORE_NAME);
-                req.onsuccess = () => resolve(req.result);
-                req.onerror = () => reject(req.error);
-            });
-        }
-
-        async function getCachedZip() {
+        function clearLegacyCache() {
             try {
-                const db = await openDB();
-                return await new Promise((resolve, reject) => {
-                    const tx = db.transaction(STORE_NAME, 'readonly');
-                    const req = tx.objectStore(STORE_NAME).get(ZIP_KEY);
-                    req.onsuccess = () => resolve(req.result || null);
-                    req.onerror = () => reject(req.error);
-                });
-            } catch {
-                return null;
-            }
-        }
-
-        async function saveCachedZip(blob) {
-            try {
-                const db = await openDB();
-                await new Promise((resolve, reject) => {
-                    const tx = db.transaction(STORE_NAME, 'readwrite');
-                    tx.objectStore(STORE_NAME).put(blob, ZIP_KEY);
-                    tx.oncomplete = resolve;
-                    tx.onerror = () => reject(tx.error);
-                });
-            } catch (e) {
-                console.warn('Não foi possível guardar em IndexedDB:', e);
-            }
-        }
-
-        async function clearCachedZip() {
-            try {
-                const db = await openDB();
-                await new Promise((resolve, reject) => {
-                    const tx = db.transaction(STORE_NAME, 'readwrite');
-                    tx.objectStore(STORE_NAME).delete(ZIP_KEY);
-                    tx.oncomplete = resolve;
-                    tx.onerror = () => reject(tx.error);
-                });
-            } catch (e) {
-                console.warn('Erro ao limpar cache:', e);
-            }
+                if (typeof indexedDB !== 'undefined' && indexedDB.deleteDatabase) {
+                    indexedDB.deleteDatabase('nz16-assets-db');
+                }
+            } catch {}
         }
 
         /* ------------------------------------------------------------------
@@ -402,9 +347,6 @@
         const progressBar = document.getElementById('progress-bar');
         const dropZone = document.getElementById('drop-zone');
         const fileInput = document.getElementById('file-input');
-        const cacheRow = document.getElementById('cache-row');
-        const saveCacheCheckbox = document.getElementById('save-cache');
-        const clearCacheBtn = document.getElementById('clear-cache-btn');
         const actions = document.getElementById('actions');
         const fullscreenBtn = document.getElementById('fullscreen-btn');
         const windowedBtn = document.getElementById('windowed-btn');
@@ -542,7 +484,6 @@
 
         async function bootEngine(blob) {
             dropZone.style.display = 'none';
-            cacheRow.style.display = 'none';
 
             setStatus('A extrair ficheiros do jogo...');
             setProgress(0);
@@ -594,17 +535,12 @@
 
         function waitForUserZip() {
             dropZone.style.display = 'block';
-            cacheRow.style.display = 'flex';
             setProgress(0);
             setStatus('Seleciona o teu ficheiro valve.zip para começar.');
 
             const handleFile = async (file) => {
                 if (!file) return;
                 try {
-                    if (saveCacheCheckbox.checked) {
-                        setStatus('A guardar valve.zip em cache local...');
-                        await saveCachedZip(file);
-                    }
                     await bootEngine(file);
                 } catch (err) {
                     fail(err);
@@ -630,6 +566,8 @@
         }
 
         async function main() {
+            clearLegacyCache();
+
             if (typeof WebAssembly !== 'object') {
                 throw new Error('Este browser não suporta WebAssembly.');
             }
@@ -645,20 +583,7 @@
             if (typeof window.JSZip !== 'function') throw new Error('Falha ao carregar JSZip.');
             if (typeof window.Xash3D !== 'function') throw new Error('Falha ao carregar Xash3D.');
 
-            // 1. Tentar carregar valve.zip da cache local (IndexedDB)
-            const cached = await getCachedZip();
-            if (cached) {
-                clearCacheBtn.style.display = 'inline-block';
-                clearCacheBtn.addEventListener('click', async () => {
-                    await clearCachedZip();
-                    location.reload();
-                });
-                setStatus('A carregar valve.zip da cache local...');
-                await bootEngine(cached);
-                return;
-            }
-
-            // 2. Tentar carregar ./valve.zip (ou ?zip=URL) se estiver alojado
+            // 1. Tentar carregar ./valve.zip (ou ?zip=URL) se estiver alojado
             setStatus('A procurar valve.zip...');
             const remoteBlob = await tryFetchZip(ZIP_URL);
             if (remoteBlob) {
@@ -666,7 +591,7 @@
                 return;
             }
 
-            // 3. Pedir ao utilizador para arrastar/selecionar valve.zip
+            // 2. Pedir ao utilizador para arrastar/selecionar valve.zip (apenas em memória; limpo no refresh)
             waitForUserZip();
         }
 
