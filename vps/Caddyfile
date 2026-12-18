@@ -1,0 +1,3 @@
+nz16.pt, www.nz16.pt {
+    reverse_proxy cs16-web-server:27016
+}

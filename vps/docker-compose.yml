@@ -1,0 +1,32 @@
+services:
+  cs16-web-server:
+    image: ghcr.io/balintsoos/cs16-web-server:latest
+    container_name: nz16-server
+    command: ["+map de_dust2", "+maxplayers 30"]
+    restart: always
+    platform: linux/386
+    environment:
+      IP: ${SERVER_IP}
+      PORT: 27018
+    ports:
+      - "27018:27018/tcp"
+      - "27018:27018/udp"
+
+  caddy:
+    image: caddy:2-alpine
+    container_name: nz16-caddy
+    restart: always
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      - cs16-web-server
+
+volumes:
+  caddy_data:
+  caddy_config:
